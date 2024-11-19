@@ -6,6 +6,7 @@ import os
 import threading
 import _thread
 from functools import partial
+from tkinter import ttk
 
 FILESIZE = 40960000
 WINDOWSIZESTRING = "450x270+500+200"
@@ -103,7 +104,7 @@ def main_window():
             print("Error disconnecting:", e)
 
 
-    def receive_thread(filename):
+    def receive_thread(filename, progress, download_window):
         host_client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         host_client.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         host_client.bind((IP, DLPORT))
@@ -111,10 +112,17 @@ def main_window():
         while True:
             friend, addr = host_client.accept()
             f = open("downloads/" + filename, "wb")
-            l = friend.recv(SIZE)
-            while l:
-                f.write(l)
+            total_received = 0
+            def update_progress(value):
+                progress['value'] = value
+            while True:
                 l = friend.recv(SIZE)
+                if not l:
+                    break
+                f.write(l)
+                total_received += len(l)
+                progress_value = (total_received / FILESIZE) * 100
+                download_window.after(0, update_progress, progress_value)
             f.close()
             friend.close()
             messagebox.showinfo("Download", "File has been downloaded successfully.")
@@ -164,7 +172,7 @@ def main_window():
     def Download():
         download_window = Toplevel(root)
         download_window.title("Enter File Name to Download")
-        download_window.geometry("300x150")
+        download_window.geometry("300x200")
         download_window.configure(bg="#FFFFF0")
         download_window.resizable(False, False)
 
@@ -172,17 +180,19 @@ def main_window():
         file_name_entry = Entry(download_window, width=20, fg="black", border=2, bg='white', font=('arial', 15))
         file_name_entry.pack(pady=5)
 
+        progress = ttk.Progressbar(download_window, orient=HORIZONTAL, length=200, mode='determinate')
+        progress.pack(pady=10)
+
         def start_download():
             fn = file_name_entry.get()
             if fn:
                 send_msg = f"DOWNLOAD@{fn}"
                 client.send(send_msg.encode(FORMAT))
-                _thread.start_new_thread(partial(receive_thread, fn), ())
-                download_window.destroy()  
-                
+                _thread.start_new_thread(partial(receive_thread, fn, progress, download_window), ())
+
         Button(download_window, text="Download", font=("Segoe UI", 13), bg="#FFFFF0", fg="#800020",
-            command=start_download).pack(pady=10)
-        
+               command=start_download).pack(pady=10)
+
     def Connect():
         SERVERIP = ipInp.get()
         ADDRESS = (SERVERIP, PORT)

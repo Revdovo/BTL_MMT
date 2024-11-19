@@ -265,11 +265,11 @@ stop_button = Button(root, text="STOP SERVER", font=('Segoe UI', 17),
 
 clist_button = Button(root, text="CLIENT LIST", font=('Segoe UI', 17),
                       bg="#FFFFF0", fg="#800020", command=startClientList)
-clist_button.place(x=157, y=90)
+clist_button.place(x=40, y=90)
 
 filelist_button = Button(root, text="UPLOADED FILES", font=('Segoe UI', 17),
                          bg="#FFFFF0", fg="#800020", command=ListUploadedFiles)
-filelist_button.place(x=140, y=140)
+filelist_button.place(x=230, y=90)
 
 
 root.mainloop()
