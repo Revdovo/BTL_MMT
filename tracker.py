@@ -42,6 +42,7 @@ connlist = []
 addrlist = []
 lock = threading.Lock()
 
+
 def handle_client(conn, addr):
     with lock:
         connlist.append((conn, []))
@@ -89,6 +90,29 @@ def handle_client(conn, addr):
             addrlist.remove(addr)
         conn.close()
         box.insert(INSERT, f"[DISCONNECTED] {addr} disconnected.\n")
+
+def ListUploadedFiles():
+    """Display the list of all uploaded files available on the tracker."""
+    window = Toplevel(root)
+    window.title("Uploaded Files")
+    window.geometry("450x400+500+200")
+    window.configure(bg="#FFFFF0")
+    window.resizable(False, False)
+
+    Label(window, text="Uploaded Files", font=('Segoe UI', 20, 'bold'), fg="#800020", bg="#FFFFF0").pack(pady=10)
+
+    file_list = Listbox(window, width=68, height=18)
+    file_list.pack(pady=10)
+
+    with lock:
+        uploaded_files = []
+        for conn, files in connlist:
+            uploaded_files.extend(files)
+        for file in set(uploaded_files):  # Remove duplicates
+            file_list.insert(END, file)
+
+    Button(window, text="Close", font=('Segoe UI', 14), fg="#800020", bg="#FFFFF0", 
+           command=window.destroy).pack(pady=10)
 
 def refresh_client_list():
     """Refresh the client list displayed in the box."""
@@ -187,6 +211,8 @@ def ClientList():
                       width=10, height=1, command=lambda: Discover(dis_ip_var))
     discover.place(x=50, y=90)
     
+    
+    
     window.mainloop()
 
 
@@ -241,4 +267,11 @@ clist_button = Button(root, text="CLIENT LIST", font=('Segoe UI', 17),
                       bg="#FFFFF0", fg="#800020", command=startClientList)
 clist_button.place(x=157, y=90)
 
+filelist_button = Button(root, text="UPLOADED FILES", font=('Segoe UI', 17),
+                         bg="#FFFFF0", fg="#800020", command=ListUploadedFiles)
+filelist_button.place(x=140, y=140)
+
+
 root.mainloop()
+
+
