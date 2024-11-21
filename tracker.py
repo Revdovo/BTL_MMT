@@ -44,11 +44,11 @@ lock = threading.Lock()
 uploaded_files_global = set()
 
 def handle_client(conn, addr):
-    global uploaded_files_global
     with lock:
         connlist.append((conn, []))
         addrlist.append(addr)
-
+    
+    box.insert(INSERT, f"[NEW CONNECTION] {addr} connected.\n")
     conn.send("OK@Welcome to the File Server!".encode(FORMAT))
 
     try:
@@ -59,26 +59,37 @@ def handle_client(conn, addr):
             data = data.split("@")
             cmd = data[0]
 
-            if cmd == "UPLOAD":
+            if cmd == "MESSAGE":
+                message = f"[MESSAGE] {addr} says: {data[1]}"
+                box.insert(INSERT, message + "\n")
+
+            elif cmd == "UPLOAD":
                 filename = data[1]
-                if filename in uploaded_files_global:
-                    conn.send(f"DUPLICATE@{filename}".encode(FORMAT))  # Notify about duplicate
-                else:
-                    uploaded_files_global.add(filename)
+                if filename:
                     for c in connlist:
                         if c[0] == conn:
                             c[1].append(filename)
-                    conn.send(f"UPLOAD_OK@{filename}".encode(FORMAT))  # Confirm upload
+
+            elif cmd == "DOWNLOAD":
+                filename = data[1]
+                peer = conn.getpeername()[0]
+                port = conn.getpeername()[1]
+                for c in connlist:
+                    if c[0] != conn:
+                        send_msg = f"DOWNLOAD@{filename};{peer};{port}"
+                        c[0].send(send_msg.encode(FORMAT))
 
             elif cmd == "LOGOUT":
                 break
-    except Exception as e:
-        print(f"[ERROR] {e}")
+
+    except Exception:
+        pass
     finally:
         with lock:
             connlist[:] = [c for c in connlist if c[0] != conn]
             addrlist.remove(addr)
         conn.close()
+        box.insert(INSERT, f"[DISCONNECTED] {addr} disconnected.\n")
 
 def ListUploadedFiles():
     """Display the list of all uploaded files available on the tracker."""
