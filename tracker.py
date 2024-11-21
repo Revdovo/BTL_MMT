@@ -42,7 +42,6 @@ connlist = []
 addrlist = []
 lock = threading.Lock()
 
-
 def handle_client(conn, addr):
     with lock:
         connlist.append((conn, []))
@@ -121,25 +120,6 @@ def refresh_client_list():
     with lock:
         for addr in addrlist:
             box.insert(END, f"Client: {addr}\n")
-
-def Ping(ip_var):
-    input = ip_var.get()
-    if input == "":
-        messagebox.showinfo("Warning", "Fields cannot be empty")
-    else:
-        try:
-            ip, port = input.split(':')
-            result = False
-            with lock:
-                for addr in addrlist:
-                    if ip == addr[0] and port == str(addr[1]):
-                        result = True
-                        messagebox.showinfo("ACTIVED", "This client is currently connected")
-                        return
-            if not result:
-                messagebox.showinfo("DEACTIVATED", "This client is currently NOT connected")
-        except ValueError:
-            messagebox.showerror("ERROR", "Syntax error")
 
 def ClientList():
     window = Toplevel(root)

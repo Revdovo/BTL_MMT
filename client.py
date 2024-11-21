@@ -148,10 +148,18 @@ def main_window():
         )
         if filedir:
             name = os.path.basename(filedir)
-            if name:
-                uploaded_files.append((filedir, name))
-                client.send(f"UPLOAD@{name}".encode(FORMAT))
-                messagebox.showinfo("Uploaded", "File has been uploaded successfully.")
+
+            existing_files = [file[1] for file in uploaded_files]
+            if name in existing_files:
+                overwrite = messagebox.askyesno(
+                    "File Exists", 
+                    f"The file '{name}' already exists. Do you want to overwrite it?"
+                )
+                if not overwrite:
+                    return
+            uploaded_files.append((filedir, name))
+            client.send(f"UPLOAD@{name}".encode(FORMAT))
+            messagebox.showinfo("Uploaded", "File has been uploaded successfully.")
 
     def Upload():
         select_file()
@@ -203,7 +211,7 @@ def main_window():
     def disconnect():
         client.send("LOGOUT@".encode(FORMAT))
         client.close()
-        root.destroy()  # This will close the client window forcefully
+        root.destroy()
 
 
 
