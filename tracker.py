@@ -41,7 +41,6 @@ server = None
 connlist = []
 addrlist = []
 lock = threading.Lock()
-uploaded_files_global = set()
 
 def handle_client(conn, addr):
     with lock:

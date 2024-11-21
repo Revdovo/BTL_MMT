@@ -149,21 +149,17 @@ def main_window():
         if filedir:
             name = os.path.basename(filedir)
 
-            client.send(f"UPLOAD@{name}".encode(FORMAT))
-            
-            response = client.recv(SIZE).decode(FORMAT).split("@")
-            if response[0] == "DUPLICATE":
+            existing_files = [file[1] for file in uploaded_files]
+            if name in existing_files:
                 overwrite = messagebox.askyesno(
-                    "File Exists",
-                    f"The file '{name}' already exists on the server. Do you want to overwrite it?"
+                    "File Exists", 
+                    f"The file '{name}' already exists. Do you want to overwrite it?"
                 )
                 if not overwrite:
                     return
-                else:
-                    pass
-            elif response[0] == "UPLOAD_OK":
-                uploaded_files.append((filedir, name))
-                messagebox.showinfo("Uploaded", "File has been uploaded successfully.")
+            uploaded_files.append((filedir, name))
+            client.send(f"UPLOAD@{name}".encode(FORMAT))
+            messagebox.showinfo("Uploaded", "File has been uploaded successfully.")
 
     def Upload():
         select_file()
