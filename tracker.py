@@ -1,88 +1,90 @@
-import os
-from flask import Flask, request, jsonify, send_file
+from flask import Flask, request, jsonify
+import socket
+import sqlite3
 
-# Flask Tracker Setup
 app = Flask(__name__)
 
-# Tracker Storage
-file_chunks = {}  # {filename: {chunk_id: [peer_address]}}
-peer_registry = {}  # {peer_address: {'files': [filename]}}
-CACHE_DIR = "cache"
+# Initialize the database
+def init_db():
+    conn = sqlite3.connect("tracker.db")
+    cursor = conn.cursor()
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS peers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ip TEXT NOT NULL,
+            port INTEGER NOT NULL,
+            file_hashes TEXT
+        )
+    ''')
+    conn.commit()
+    conn.close()
 
-# Constants
-HOST = '0.0.0.0'
-PORT = 8080
+# Helper function to get tracker's IP
+def get_tracker_ip():
+    hostname = socket.gethostname()
+    return socket.gethostbyname(hostname)
 
+# Endpoint to register a peer
+@app.route('/register', methods=['POST'])
+def register_peer():
+    try:
+        if not request.is_json:
+            return jsonify({"error": "Request body must be JSON"}), 400
+        
+        data = request.get_json()  # Safely get JSON payload
+        ip = data.get('ip')
+        port = data.get('port')
+        new_hashes = data.get('file_hashes', [])
 
-@app.route('/announce', methods=['POST'])
-def announce():
-    """Register or update a peer's participation."""
-    data = request.json
-    peer_ip = data.get('peer_ip')
-    peer_port = data.get('peer_port')
-    filename = data.get('filename')
-    chunk_ids = data.get('chunk_ids', [])
+        if not ip or not port or not isinstance(new_hashes, list):
+            return jsonify({"error": "Invalid input data"}), 400
 
-    if not (peer_ip and peer_port and filename):
-        return jsonify({'error': 'Invalid data'}), 400
+        conn = sqlite3.connect("tracker.db")
+        cursor = conn.cursor()
 
-    peer_address = f"{peer_ip}:{peer_port}"
-    if filename not in file_chunks:
-        file_chunks[filename] = {}
+        # Check if the peer already exists
+        cursor.execute("SELECT file_hashes FROM peers WHERE ip = ? AND port = ?", (ip, port))
+        row = cursor.fetchone()
 
-    # Update file chunk data
-    for chunk_id in chunk_ids:
-        file_chunks[filename].setdefault(chunk_id, set()).add(peer_address)
+        if row:
+            # Peer exists, update their file_hashes
+            existing_hashes = row[0].split(",") if row[0] else []
+            updated_hashes = list(set(existing_hashes + new_hashes))  # Merge and remove duplicates
+            updated_hashes_str = ",".join(updated_hashes)
+            cursor.execute("UPDATE peers SET file_hashes = ? WHERE ip = ? AND port = ?", 
+                           (updated_hashes_str, ip, port))
+            conn.commit()
+            message = "Peer updated successfully"
+        else:
+            # Peer does not exist, create a new entry
+            new_hashes_str = ",".join(new_hashes)
+            cursor.execute("INSERT INTO peers (ip, port, file_hashes) VALUES (?, ?, ?)", 
+                           (ip, port, new_hashes_str))
+            conn.commit()
+            message = "Peer registered successfully"
 
-    # Register peer's file participation
-    if peer_address not in peer_registry:
-        peer_registry[peer_address] = {'files': set()}
-    peer_registry[peer_address]['files'].add(filename)
+        conn.close()
+        return jsonify({"message": message})
+    except Exception as e:
+        print(f"Error in register_peer: {e}")
+        return jsonify({"error": f"Server error: {e}"}), 500
 
-    return jsonify({'message': 'Announce successful', 'filename': filename}), 200
+# Endpoint to get peers for a file
+@app.route('/get_peers', methods=['GET'])
+def get_peers():
+    file_hash = request.args.get('file_hash')
 
-@app.route('/get_chunk', methods=['GET'])
-def get_chunk():
-    """Provide peer information for a specific chunk."""
-    filename = request.args.get('filename')
-    chunk_id = request.args.get('chunk_id')
+    conn = sqlite3.connect("tracker.db")
+    cursor = conn.cursor()
+    cursor.execute("SELECT ip, port FROM peers WHERE file_hashes LIKE ?", (f"%{file_hash}%",))
+    peers = cursor.fetchall()
+    conn.close()
 
-    if not (filename and chunk_id):
-        return jsonify({'error': 'Invalid request'}), 400
+    return jsonify({"peers": [{"ip": peer[0], "port": peer[1]} for peer in peers]})
 
-    chunk_peers = file_chunks.get(filename, {}).get(chunk_id, [])
-    if not chunk_peers:
-        return jsonify({'error': 'Chunk not available'}), 404
-
-    return jsonify({'peers': list(chunk_peers)})
-
-@app.route('/list_files', methods=['GET'])
-def list_files():
-    """List all files registered with the tracker."""
-    files = list(file_chunks.keys())
-    return jsonify({'files': files}), 200
-
-
-@app.route('/scrape', methods=['GET'])
-def scrape():
-    """Provide detailed stats about registered files."""
-    response = {
-        filename: {
-            'total_chunks': len(chunks),
-            'peers': sum(len(peers) for peers in chunks.values())
-        }
-        for filename, chunks in file_chunks.items()
-    }
-    return jsonify(response), 200
-
-
-def start_tracker():
-    """Start the tracker."""
-    if not os.path.exists(CACHE_DIR):
-        os.makedirs(CACHE_DIR)
-    print(f"[TRACKER] Starting tracker on {HOST}:{PORT}")
-    app.run(host=HOST, port=PORT, debug=True)
-
-
-if __name__ == "__main__":
-    start_tracker()
+# Start the server
+if __name__ == '__main__':
+    init_db()
+    tracker_ip = get_tracker_ip()
+    print(f"Tracker running on IP: {tracker_ip}")
+    app.run(host='0.0.0.0', port=5000)  # Listen on all interfaces
