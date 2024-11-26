@@ -86,16 +86,14 @@ def download_file(torrent_path, client_ip, client_port, tracker_url):
     file_length = info["length"]
     num_chunks = info["num_chunks"]
     info_hash = torrent["info_hash"]
-    announce_url = f"{tracker_url}/announce"
+    announce_url = f"{tracker_url}/get_peers"
 
     # Request peers from tracker
     try:
         response = requests.get(announce_url, params={"info_hash": info_hash})
-        if response.status_code == 200:
-            peers = response.json()["peers"]
-        else:
-            print("Error: Tracker returned an error:", response.json())
-            return
+        response.raise_for_status()  # Raise exception for HTTP errors
+        peers = response.json().get("peers", [])
+        print(f"Tracker response: {response.json()}")  # Debugging tracker response
     except Exception as e:
         print(f"Error contacting tracker: {e}")
         return

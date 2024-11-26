@@ -72,7 +72,10 @@ def register_peer():
 # Endpoint to get peers for a file
 @app.route('/get_peers', methods=['GET'])
 def get_peers():
-    file_hash = request.args.get('file_hash')
+    file_hash = request.args.get('info_hash')  # Ensure parameter name matches
+
+    if not file_hash:
+        return jsonify({"error": "Missing 'info_hash' parameter"}), 400
 
     conn = sqlite3.connect("tracker.db")
     cursor = conn.cursor()
@@ -80,7 +83,12 @@ def get_peers():
     peers = cursor.fetchall()
     conn.close()
 
+    if not peers:
+        print(f"No peers found for file_hash: {file_hash}")
+        return jsonify({"peers": []})
+
     return jsonify({"peers": [{"ip": peer[0], "port": peer[1]} for peer in peers]})
+
 
 # Start the server
 if __name__ == '__main__':
