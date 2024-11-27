@@ -1,205 +1,291 @@
-import tkinter as tk
-from tkinter import filedialog, messagebox, scrolledtext
-import datetime
+from tkinter import *
+import socket
+from tkinter import filedialog
+from tkinter import messagebox
 import os
 import threading
-import socket
-from http.server import HTTPServer, BaseHTTPRequestHandler
-import upload
-import download
+import _thread
+from functools import partial
+from tkinter import ttk
 
-# Globals
-tracker_ip = "10.128.179.170"  # Default tracker IP
-tracker_port = "5000"  # Default tracker port
-client_ip = None  # Auto-detected client IP
-client_port = 8080  # Default client port
-log_file = None
-peer_status = "inactive"  # Default status
-peer_server = None  # Reference to the HTTP server
+FILESIZE = 40960000
+WINDOWSIZESTRING = "450x270+500+200"
 
-# Auto-detect client IP address
-def detect_client_ip():
-    global client_ip
-    try:
-        # Open a socket to detect the external-facing IP
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))  # Google DNS (non-blocking)
-        client_ip = s.getsockname()[0]
-        s.close()
-    except Exception as e:
-        client_ip = "127.0.0.1"  # Fallback to localhost
-        write_log(f"Error detecting client IP: {e}")
+# Tạo file lưu info các tài khoản
+if not os.path.exists("accounts.txt"):
+    open("accounts.txt", "w").close()
 
-# Create log directory if it doesn't exist
-def ensure_log_directory():
-    os.makedirs("log", exist_ok=True)
+# Mở giao diện chính sau khi đăng nhập thành công
+def open_main_window():
+    main_root.destroy() 
+    main_window()
 
-# Initialize logging
-def start_logging():
-    global log_file
-    ensure_log_directory()
-    timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    log_file = f"log/{timestamp}.txt"
+def register():
+    # Đăng ký
+    def register_user():
+        username_info = username_entry.get()
+        password_info = password_entry.get()
 
-# Write logs to both GUI and file
-def write_log(message):
-    global log_file
-    log_area.insert(tk.END, f"{message}\n")
-    log_area.yview(tk.END)  # Auto-scroll
-    if log_file:
-        with open(log_file, "a") as f:
-            f.write(message + "\n")
+        if username_info == "" or password_info == "":
+            messagebox.showerror("Error", "The username or password field is empty.")
+            return
 
-# Update tracker IP and port in the upload and download modules
-def set_tracker_details():
-    global tracker_ip, tracker_port
-    tracker_ip = tracker_ip_entry.get().strip()
-    tracker_port = tracker_port_entry.get().strip()
+        with open("accounts.txt", "r") as file:
+            list = file.readlines()
+            for account in list:
+                stored_username, _ = account.strip().split(":")
+                if stored_username == username_info:
+                    messagebox.showerror("Error", "Username already exists.")
+                    return
 
-    if not tracker_ip or not tracker_port:
-        messagebox.showerror("Error", "Tracker IP and Port cannot be empty.")
-        return
+        with open("accounts.txt", "a") as file:
+            file.write(f"{username_info}:{password_info}\n")
+        
+        messagebox.showinfo("Succeeded", "Registered successfully! You can now login.")
+        register_window.destroy()
 
-    tracker_url = f"http://{tracker_ip}:{tracker_port}"
-    upload.TRACKER_URL = tracker_url
-    download.TRACKER_URL = tracker_url
-    write_log(f"Tracker URL updated to: {tracker_url}")
+    # Cửa sổ đăng ký
+    register_window = Toplevel(main_root)
+    register_window.title("Register")
+    register_window.geometry("300x250")
+    register_window.configure(bg="#FFFFF0")
+    register_window.resizable(False, False)
 
-# Upload file
-def upload_file():
-    file_path = filedialog.askopenfilename(title="Select File to Upload")
-    if not file_path:
-        return
-    try:
-        write_log(f"Uploading file: {file_path}")
-        upload.create_torrent(file_path, f"http://{tracker_ip}:{tracker_port}", client_ip, client_port)
-        write_log("Upload successful.")
-    except Exception as e:
-        write_log(f"Error during upload: {e}")
+    Label(register_window, text="Sign up", font=("Segoe UI", 20), bg="#FFFFF0", fg="#800020").pack(pady=10)
+    Label(register_window, text="Username", font=("Segoe UI", 13), bg="#FFFFF0").pack()
+    username_entry = Entry(register_window, width=20, bg="white", font=("arial", 15))
+    username_entry.pack()
 
-# Download file
-def download_file():
-    torrent_path = filedialog.askopenfilename(title="Select Torrent File", filetypes=[("Torrent Files", "*.torrent")])
-    if not torrent_path:
-        return
-    try:
-        write_log(f"Downloading using torrent: {torrent_path}")
-        download.download_file(torrent_path, client_ip, client_port, f"http://{tracker_ip}:{tracker_port}")
-        write_log("Download completed.")
-    except Exception as e:
-        write_log(f"Error during download: {e}")
+    Label(register_window, text="Password", font=("Segoe UI", 13), bg="#FFFFF0").pack()
+    password_entry = Entry(register_window, width=20, bg="white", font=("arial", 15), show="*")
+    password_entry.pack()
 
-# Peer server to handle chunk requests
-class PeerRequestHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        try:
-            if peer_status == "inactive":
-                self.send_response(403)
-                self.end_headers()
-                self.wfile.write(b"Peer is inactive")
+    Button(register_window, text="Register", font=("Segoe UI", 15), bg="#FFFFF0", fg="#800020",
+           command=register_user).pack(pady=20)
+    
+# Xử lý đăng nhập
+def login():
+    username_info = username_entry.get()
+    password_info = password_entry.get()
+
+    with open("accounts.txt", "r") as file:
+        list = file.readlines()
+        for account in list:
+            stored_username, stored_password = account.strip().split(":")
+            if stored_username == username_info and stored_password == password_info:
+                open_main_window()
                 return
 
-            path = self.path
-            if path.startswith("/download"):
-                query = self.parse_query(path)
-                file_name = query.get("file_name")
-                chunk_index = query.get("chunk_index")
+    messagebox.showerror("Error", "Username or password is incorrect.")
 
-                if file_name and chunk_index:
-                    chunk_path = f"cache/{file_name}.part{chunk_index}"
-                    if os.path.exists(chunk_path):
-                        self.send_response(200)
-                        self.send_header("Content-Type", "application/octet-stream")
-                        self.end_headers()
-                        with open(chunk_path, "rb") as chunk_file:
-                            self.wfile.write(chunk_file.read())
-                        return
-            self.send_response(404)
-            self.end_headers()
+def main_window():
+    root = Tk()
+    root.title("P2P FILE TRANSFER CLIENT")
+    root.geometry(WINDOWSIZESTRING)
+    root.configure(bg="#FFFFF0")
+    root.resizable(False, False)
+
+    image_icon = PhotoImage(file="Image/app_icon.png")
+    root.iconphoto(False, image_icon)
+
+    IP = socket.gethostbyname(socket.gethostname())
+    PORT = 4456
+    DLPORT = 4444
+    SIZE = 40960000
+    FORMAT = "utf-8"
+    client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    uploaded_files = []
+
+    def disconnect_from_tracker():
+        try:
+            client.send("LOGOUT@".encode(FORMAT))
+            client.close()
         except Exception as e:
-            write_log(f"Error handling peer request: {e}")
-            self.send_response(500)
-            self.end_headers()
+            print("Error disconnecting:", e)
 
-    def parse_query(self, path):
-        query = {}
-        if "?" in path:
-            query_string = path.split("?", 1)[1]
-            for pair in query_string.split("&"):
-                if "=" in pair:
-                    key, value = pair.split("=", 1)
-                    query[key] = value
-        return query
 
-def start_peer_server():
-    global peer_server
-    server_address = ("", client_port)  # Listening on the detected client port
-    peer_server = HTTPServer(server_address, PeerRequestHandler)
-    write_log("Peer server started (active).")
-    peer_server.serve_forever()
+    def receive_thread(filename, progress, download_window):
+        host_client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        host_client.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        host_client.bind((IP, DLPORT))
+        host_client.listen()
+        while True:
+            friend, addr = host_client.accept()
+            f = open("downloads/" + filename, "wb")
+            total_received = 0
+            def update_progress(value):
+                progress['value'] = value
+            while True:
+                l = friend.recv(SIZE)
+                if not l:
+                    break
+                f.write(l)
+                total_received += len(l)
+                progress_value = (total_received / FILESIZE) * 100
+                download_window.after(0, update_progress, progress_value)
+            f.close()
+            friend.close()
+            messagebox.showinfo("Download", "File has been downloaded successfully.")
+            break
+        host_client.close()
 
-def stop_peer_server():
-    global peer_server
-    if peer_server:
-        peer_server.shutdown()
-        peer_server.server_close()
-        write_log("Peer server stopped (inactive).")
-        peer_server = None
+    def share_thread(peer, port, file):
+        client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        client_socket.connect((peer, DLPORT))
+        f = open(file[0], 'rb')
+        l = f.read(SIZE)
+        while l:
+            client_socket.send(l)
+            l = f.read(SIZE)
+        f.close()
+        client_socket.close()
 
-# Toggle peer status
-def toggle_status():
-    global peer_status
-    if peer_status == "inactive":
-        peer_status = "active"
-        threading.Thread(target=start_peer_server, daemon=True).start()
-        status_button.config(text="Set Inactive")
-        write_log("Status changed to active.")
-    else:
-        peer_status = "inactive"
-        stop_peer_server()
-        status_button.config(text="Set Active")
-        write_log("Status changed to inactive.")
+    def select_file():
+        filedir = filedialog.askopenfilename(
+            initialdir=os.getcwd(),
+            title='Select File',
+            filetype=(('All Files', '*.*'),)
+        )
+        if filedir:
+            name = os.path.basename(filedir)
 
-# Create GUI
-def create_interface():
-    global tracker_ip_entry, tracker_port_entry, log_area, status_button
+            existing_files = [file[1] for file in uploaded_files]
+            if name in existing_files:
+                overwrite = messagebox.askyesno(
+                    "File Exists", 
+                    f"The file '{name}' already exists. Do you want to overwrite it?"
+                )
+                if not overwrite:
+                    return
+            uploaded_files.append((filedir, name))
+            client.send(f"UPLOAD@{name}".encode(FORMAT))
+            messagebox.showinfo("Uploaded", "File has been uploaded successfully.")
 
-    # Main window
-    window = tk.Tk()
-    window.title("Torrent Client")
-    window.geometry("650x500")
+    def Upload():
+        select_file()
 
-    # Tracker IP and Port Section
-    tk.Label(window, text="Tracker IP:").grid(row=0, column=0, padx=10, pady=10, sticky="w")
-    tracker_ip_entry = tk.Entry(window, width=25)
-    tracker_ip_entry.grid(row=0, column=1, padx=5, pady=10)
-    tracker_ip_entry.insert(0, tracker_ip)
+    def FindFile(filename):
+        for item in uploaded_files:
+            if item[1] == filename:
+                return True
+        return False
 
-    tk.Label(window, text="Tracker Port:").grid(row=0, column=2, padx=10, pady=10, sticky="w")
-    tracker_port_entry = tk.Entry(window, width=10)
-    tracker_port_entry.grid(row=0, column=3, padx=5, pady=10)
-    tracker_port_entry.insert(0, tracker_port)
+    def GetFile(filename):
+        ans = ("", "")
+        for item in uploaded_files:
+            if item[1] == filename:
+                ans = item
+        return ans
 
-    tk.Button(window, text="Set Tracker Details", command=set_tracker_details).grid(row=0, column=4, padx=10, pady=10)
+    def Download():
+        download_window = Toplevel(root)
+        download_window.title("Enter File Name to Download")
+        download_window.geometry("300x200")
+        download_window.configure(bg="#FFFFF0")
+        download_window.resizable(False, False)
 
-    # Upload and Download Buttons
-    tk.Button(window, text="Upload File", command=upload_file, width=15).grid(row=1, column=0, padx=10, pady=10)
-    tk.Button(window, text="Download File", command=download_file, width=15).grid(row=1, column=1, padx=10, pady=10)
+        Label(download_window, text="Enter file name:", font=('Segoe UI', 13), bg="#FFFFF0").pack(pady=10)
+        file_name_entry = Entry(download_window, width=20, fg="black", border=2, bg='white', font=('arial', 15))
+        file_name_entry.pack(pady=5)
 
-    # Status Toggle Button
-    status_button = tk.Button(window, text="Set Active", command=toggle_status, width=15)
-    status_button.grid(row=1, column=2, padx=10, pady=10)
+        progress = ttk.Progressbar(download_window, orient=HORIZONTAL, length=200, mode='determinate')
+        progress.pack(pady=10)
 
-    # Log Area
-    tk.Label(window, text="Logs:").grid(row=2, column=0, padx=10, pady=10, sticky="nw")
-    log_area = scrolledtext.ScrolledText(window, width=80, height=20, wrap=tk.WORD, state="normal")
-    log_area.grid(row=2, column=0, columnspan=5, padx=10, pady=10)
+        def start_download():
+            fn = file_name_entry.get()
+            if fn:
+                send_msg = f"DOWNLOAD@{fn}"
+                client.send(send_msg.encode(FORMAT))
+                _thread.start_new_thread(partial(receive_thread, fn, progress, download_window), ())
 
-    # Start the main loop
-    start_logging()
-    window.mainloop()
+        Button(download_window, text="Download", font=("Segoe UI", 13), bg="#FFFFF0", fg="#800020",
+               command=start_download).pack(pady=10)
 
-# Run the interface
-if __name__ == "__main__":
-    detect_client_ip()  # Detect client IP at startup
-    create_interface()
+    def Connect():
+        SERVERIP = ipInp.get()
+        ADDRESS = (SERVERIP, PORT)
+        client.connect(ADDRESS)
+        messagebox.showinfo("Succeeded", "Connected to the server successfully.")
+        _thread.start_new_thread(handle_server, ())
+        
+    def disconnect():
+        client.send("LOGOUT@".encode(FORMAT))
+        client.close()
+        root.destroy()
+
+
+
+    Label(root, text="Server's IP address", font=('Segoe UI', 13), bg="#FFFFF0").place(x=75, y=20)
+    ipInp = Entry(root, width=14, fg="black", border=2, bg='white', font=('arial', 20))
+    ipInp.place(x=40, y=50)
+
+    con = Button(root, text="CONNECT", font=('Segoe UI', 15), bg="#FFFFF0", fg="#800020",
+                 activebackground="#005BB5", activeforeground="white", command=Connect)
+    con.place(x=285, y=45)
+
+    send = Button(root, text="UPLOAD", font=('Segoe UI', 15), bg="#FFFFF0", fg="#800020",
+                  activebackground="#005BB5", activeforeground="white", command=Upload)
+    send.place(x=60, y=120)
+
+    receive = Button(root, text="DOWNLOAD", font=('Segoe UI', 15), bg="#FFFFF0", fg="#800020",
+                     activebackground="#005BB5", activeforeground="white", command=Download)
+    receive.place(x=260, y=120)
+
+    logout_btn = Button(root, text="LOGOUT", font=("Segoe UI", 15), bg="#FFFFF0", fg="#800020",
+                        activebackground="#005BB5", activeforeground="white", command=disconnect)
+    logout_btn.place(x=180, y=195)
+
+    def handle_server():
+        while True:
+            try:
+                data = client.recv(SIZE).decode(FORMAT)
+                if not data:  # If no data is received, break the loop
+                    break
+                
+                temp = data.split("@")
+                cmd = temp[0]
+                if len(temp) > 1:
+                    msg = temp[1]
+                else:
+                    msg = ""
+
+                if cmd == "DISCONNECTED":
+                    break
+                elif cmd == "DOWNLOAD" and msg:
+                    try:
+                        file, peer, portstr = msg.split(";")
+                        port = int(portstr)
+                        if FindFile(file):
+                            get = GetFile(file)
+                            _thread.start_new_thread(partial(share_thread, peer, port, get), ())
+                        else:
+                            messagebox.showerror("Error", f"File {file} not found locally.")
+                    except ValueError:
+                        messagebox.showerror("Error", f"Invalid message format for DOWNLOAD command: {msg}")
+            except Exception as e:
+                messagebox.showerror("Error", f"Error handling server message: {e}")
+                break
+
+    root.protocol("WM_DELETE_WINDOW", root.quit)
+    root.mainloop()
+
+# Cửa sổ đăng nhập
+main_root = Tk()
+main_root.title("Login")
+main_root.geometry("320x320")
+main_root.configure(bg="#FFFFF0")
+main_root.resizable(False, False)
+
+Label(main_root, text="Login", font=("Segoe UI", 20), bg="#FFFFF0", fg="#800020").pack(pady=10)
+Label(main_root, text="Username", font=("Segoe UI", 13), bg="#FFFFF0").pack()
+username_entry = Entry(main_root, width=20, bg="white", font=("arial", 15))
+username_entry.pack()
+
+Label(main_root, text="Password", font=("Segoe UI", 13), bg="#FFFFF0").pack()
+password_entry = Entry(main_root, width=20, bg="white", font=("arial", 15), show="*")
+password_entry.pack()
+
+Button(main_root, text="Log in", font=("Segoe UI", 15), bg="#FFFFF0", fg="#800020", command=login).pack(pady=10)
+Button(main_root, text="Sign up", font=("Segoe UI", 15), bg="#FFFFF0", fg="#800020", command=register).pack(pady=10)
+
+main_root.mainloop()
