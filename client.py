@@ -224,11 +224,6 @@ def create_interface():
     log_area = scrolledtext.ScrolledText(window, width=80, height=20, wrap=tk.WORD, state="normal")
     log_area.grid(row=2, column=0, columnspan=5, padx=10, pady=10)
 
-    tk.Label(window, text="Active Downloads:").grid(row=3, column=0, padx=10, pady=10, sticky="nw")
-    active_area = scrolledtext.ScrolledText(window, width=80, height=10, wrap=tk.WORD, state="normal")
-    active_area.grid(row=3, column=0, columnspan=5, padx=10, pady=10)
-
-
     # Start the main loop
     start_logging()
     window.mainloop()
