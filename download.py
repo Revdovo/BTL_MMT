@@ -14,9 +14,12 @@ def ensure_download_directory():
     os.makedirs("downloads", exist_ok=True)
 
 # Calculate the SHA-1 hash for validation
-def calculate_info_hash(info):
-    info_json = json.dumps(info, sort_keys=True).encode("utf-8")
-    return hashlib.sha1(info_json).hexdigest()
+def calculate_hash(info):
+    """
+    Calculate the SHA-1 hash of the 'info' dictionary to create the info_hash.
+    """
+    info_bencoded = json.dumps(info, sort_keys=True).encode("utf-8")
+    return hashlib.sha1(info_bencoded).hexdigest()
 
 # Download a single chunk from a peer
 def download_chunk(peer_ip, peer_port, file_name, chunk_index, retries=2):
@@ -50,11 +53,19 @@ def worker(queue, peers, file_name, results):
 
 # Reassemble chunks into a complete file
 def reassemble_file(file_name, num_chunks, output_path):
-    with open(output_path, "wb") as output_file:
-        for i in range(num_chunks):
-            chunk_path = f"cache/{file_name}.part{i}"
-            with open(chunk_path, "rb") as chunk_file:
-                output_file.write(chunk_file.read())
+    try:
+        with open(output_path, "wb") as output_file:
+            for i in range(num_chunks):
+                chunk_path = f"cache/{file_name}.part{i}"
+                if not os.path.exists(chunk_path):
+                    print(f"Missing chunk: {chunk_path}")
+                    return False
+                with open(chunk_path, "rb") as chunk_file:
+                    output_file.write(chunk_file.read())
+        return True
+    except Exception as e:
+        print(f"Error during reassembly: {e}")
+        return False
 
 # Notify tracker that this user now has the file
 def notify_tracker(info_hash, client_ip, client_port, tracker_url):
@@ -91,9 +102,11 @@ def download_file(torrent_path, client_ip, client_port, tracker_url):
     # Request peers from tracker
     try:
         response = requests.get(announce_url, params={"info_hash": info_hash})
-        response.raise_for_status()  # Raise exception for HTTP errors
-        peers = response.json().get("peers", [])
-        print(f"Tracker response: {response.json()}")  # Debugging tracker response
+        if response.status_code == 200:
+            peers = response.json()["peers"]
+        else:
+            print("Error: Tracker returned an error:", response.json())
+            return
     except Exception as e:
         print(f"Error contacting tracker: {e}")
         return
@@ -126,27 +139,34 @@ def download_file(torrent_path, client_ip, client_port, tracker_url):
     # Check if all chunks were downloaded successfully
     if all(results.get(i, False) for i in range(num_chunks)):
         output_path = f"downloads/{file_name}"
-        reassemble_file(file_name, num_chunks, output_path)
-        print(f"File reassembled and saved to: {output_path}")
+        if reassemble_file(file_name, num_chunks, output_path):
+            
 
-        # Validate hash
-        with open(output_path, "rb") as f:
-            data = f.read()
-        calculated_hash = hashlib.sha1(data).hexdigest()
-        if calculated_hash == info_hash:
-            print("Download successful and hash validated.")
-            # Copy parts to cache and notify tracker
-            for i in range(num_chunks):
-                src = f"cache/{file_name}.part{i}"
-                dst = f"cache/{file_name}.part{i}"
-                os.rename(src, dst)
-            notify_tracker(info_hash, client_ip, client_port, tracker_url)
+            # Validate hash
+            with open(output_path, "wb") as output_file:
+                for i in range(num_chunks):
+                    chunk_path = f"cache/{file_name}.part{i}"
+                    with open(chunk_path, "rb") as chunk_file:
+                        output_file.write(chunk_file.read())
+
+            # Recreate the 'info' dictionary
+            info = {
+                "name": file_name,
+                "length": file_length,
+                "num_chunks": num_chunks,
+            }
+
+            # Calculate the hash of the info dictionary
+            calculated_hash = calculate_hash(info)
+            if calculated_hash == info_hash:
+                print("Download successful and hash validated.")
+                print(f"File reassembled and saved to: {output_path}")
+                # Notify tracker
+                notify_tracker(info_hash, client_ip, client_port, tracker_url)
+            else:
+                print("Hash mismatch: Downloaded file is corrupted.")
         else:
-            print("Hash mismatch: Downloaded file is corrupted.")
-            # Delete downloaded chunks
-            for i in range(num_chunks):
-                os.remove(f"cache/{file_name}.part{i}")
-            os.remove(output_path)
+            print("Error during file reassembly.")
     else:
         print("Download failed: Some chunks could not be retrieved.")
 
