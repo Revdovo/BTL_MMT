@@ -9,13 +9,14 @@ import upload
 import download
 
 # Globals
-tracker_ip = "10.128.179.170"  # Default tracker IP
+tracker_ip = "192.168.1.6"  # Default tracker IP
 tracker_port = "5000"  # Default tracker port
 client_ip = None  # Auto-detected client IP
 client_port = 8080  # Default client port
 log_file = None
 peer_status = "inactive"  # Default status
 peer_server = None  # Reference to the HTTP server
+active_downloads = {}
 
 # Auto-detect client IP address
 def detect_client_ip():
@@ -79,14 +80,32 @@ def upload_file():
 
 # Download file
 def download_file():
-    torrent_path = filedialog.askopenfilename(title="Select Torrent File", filetypes=[("Torrent Files", "*.torrent")])
+    torrent_path = filedialog.askopenfilename(
+        title="Select Torrent File", filetypes=[("Torrent Files", "*.torrent")]
+    )
     if not torrent_path:
         return
+
     try:
-        write_log(f"Downloading using torrent: {torrent_path}")
-        download.download_file(torrent_path, client_ip, client_port, f"http://{tracker_ip}:{tracker_port}")
-        write_log("Download completed.")
+        write_log(f"Starting download for torrent: {torrent_path}")
+        thread = threading.Thread(
+            target=start_download,
+            args=(torrent_path, client_ip, client_port, f"http://{tracker_ip}:{tracker_port}"),
+            daemon=True
+        )
+        thread.start()
     except Exception as e:
+        write_log(f"Error starting download: {e}")
+
+def start_download(torrent_path, client_ip, client_port, tracker_url):
+    try:
+        file_name = os.path.basename(torrent_path)
+        active_downloads[file_name] = "In Progress"
+        download.download_file(torrent_path, client_ip, client_port, tracker_url)
+        active_downloads[file_name] = "Completed"
+        write_log(f"Download completed: {torrent_path}")
+    except Exception as e:
+        active_downloads[file_name] = "Failed"
         write_log(f"Error during download: {e}")
 
 # Peer server to handle chunk requests
@@ -160,6 +179,16 @@ def toggle_status():
         status_button.config(text="Set Active")
         write_log("Status changed to inactive.")
 
+def update_active_downloads():
+    while True:
+        active_area.delete(1.0, tk.END)
+        for file_name, status in active_downloads.items():
+            active_area.insert(tk.END, f"{file_name}: {status}\n")
+        time.sleep(1)
+
+threading.Thread(target=update_active_downloads, daemon=True).start()
+
+
 # Create GUI
 def create_interface():
     global tracker_ip_entry, tracker_port_entry, log_area, status_button
@@ -194,6 +223,11 @@ def create_interface():
     tk.Label(window, text="Logs:").grid(row=2, column=0, padx=10, pady=10, sticky="nw")
     log_area = scrolledtext.ScrolledText(window, width=80, height=20, wrap=tk.WORD, state="normal")
     log_area.grid(row=2, column=0, columnspan=5, padx=10, pady=10)
+
+    tk.Label(window, text="Active Downloads:").grid(row=3, column=0, padx=10, pady=10, sticky="nw")
+    active_area = scrolledtext.ScrolledText(window, width=80, height=10, wrap=tk.WORD, state="normal")
+    active_area.grid(row=3, column=0, columnspan=5, padx=10, pady=10)
+
 
     # Start the main loop
     start_logging()

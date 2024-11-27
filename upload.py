@@ -66,7 +66,7 @@ def create_torrent(file_path, tracker_url, client_ip, client_port):
 
         # Save the torrent file
         torrent_path = f"{TORRENT_DIR}/{file_name}.torrent"
-        with open(torrent_path, "w") as torrent_file:
+        with open(torrent_path, "w", encoding="utf-8") as torrent_file:
             json.dump(torrent, torrent_file, indent=4)
         print(f"Torrent created: {torrent_path}")
 
